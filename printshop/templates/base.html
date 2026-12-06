@@ -36,10 +36,28 @@
     .batch-card.head { border:2px solid var(--accent); }
     .inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
     code { background:#efe8db; padding:1px 5px; border-radius:3px; }
+    header .bar { max-width:1040px; margin:0 auto; display:flex; align-items:center;
+                  justify-content:space-between; gap:16px; flex-wrap:wrap; }
+    header nav { display:flex; gap:6px; flex-wrap:wrap; }
+    header nav a { color:var(--paper); text-decoration:none; font-size:14px;
+                   padding:6px 14px; border:1px solid rgba(247,243,234,.45);
+                   border-radius:4px; }
+    header nav a:hover { background:rgba(247,243,234,.15); }
+    header nav a.active { background:var(--paper); color:var(--ink); }
+    {% block head_extra %}{% endblock %}
   </style>
 </head>
 <body>
-<header><h1>版画坊 · 续印台</h1></header>
+<header>
+  <div class="bar">
+    <h1>版画坊 · 续印台</h1>
+    <nav>
+      <a href="{{ url_for('index') }}">续印台</a>
+      <a href="{{ url_for('setup') }}">建档</a>
+      <a href="{{ url_for('cut.cut_page') }}">叠裁页</a>
+    </nav>
+  </div>
+</header>
 <main>
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category, message in messages %}

@@ -4,10 +4,13 @@
 <div class="inline" style="justify-content:space-between">
   <h2 style="margin:0">作业 #{{ job.id }} ｜ 印台当前色版：
     <code>{{ job.current_plate or "（空）" }}</code></h2>
-  <form method="post" action="{{ url_for('reset_job', job_id=job.id) }}"
-        onsubmit="return confirm('确定清空当前作业并重新建档？');">
-    <button class="secondary" type="submit">清空重建</button>
-  </form>
+  <div class="inline">
+    <a class="btn" href="{{ url_for('cut.cut_page') }}">叠裁页（海报共用裁位）→</a>
+    <form method="post" action="{{ url_for('reset_job', job_id=job.id) }}"
+          onsubmit="return confirm('确定清空当前作业并重新建档？');">
+      <button class="secondary" type="submit">清空重建</button>
+    </form>
+  </div>
 </div>
 
 <h2>纸张进度</h2>

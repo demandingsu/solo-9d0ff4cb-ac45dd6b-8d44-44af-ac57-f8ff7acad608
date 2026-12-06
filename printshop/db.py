@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS sheet (
     printed_seq      TEXT NOT NULL DEFAULT '',
     status           TEXT NOT NULL
         CHECK (status IN ('active', 'done', 'reprint', 'reprint_done')),
+    -- 叠裁领纸状态：available=未领走（可参与出单）；claimed=整叠已凭单领走
+    cut_status       TEXT NOT NULL DEFAULT 'available'
+        CHECK (cut_status IN ('available', 'claimed')),
+    cut_order_id     INTEGER,
     updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -55,7 +59,92 @@ CREATE TABLE IF NOT EXISTS batch (
     reported_at      TEXT,
     UNIQUE (job_id, seq_no)
 );
+
+-- 叠裁台：裁切尺寸（纸面/成品宽高，单位均为 0.1 毫米整数），单行 id=1
+CREATE TABLE IF NOT EXISTS cut_setting (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    paper_w          INTEGER NOT NULL,
+    paper_h          INTEGER NOT NULL,
+    finish_w         INTEGER NOT NULL,
+    finish_h         INTEGER NOT NULL,
+    updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 叠裁台：每张已印完纸的图文框 + 至多两处矩形瑕疵（坐标均为 0.1 毫米整数，
+-- 原点为纸张左上角；矩形以 x,y,w,h 表示，瑕疵四项全空表示该处无瑕疵）
+CREATE TABLE IF NOT EXISTS cut_annotation (
+    id               INTEGER PRIMARY KEY,
+    job_id           INTEGER NOT NULL REFERENCES job(id),
+    sheet_id         INTEGER NOT NULL REFERENCES sheet(id),
+    paper_no         TEXT NOT NULL,
+    art_x            INTEGER NOT NULL,
+    art_y            INTEGER NOT NULL,
+    art_w            INTEGER NOT NULL,
+    art_h            INTEGER NOT NULL,
+    defect1_x        INTEGER,
+    defect1_y        INTEGER,
+    defect1_w        INTEGER,
+    defect1_h        INTEGER,
+    defect2_x        INTEGER,
+    defect2_y        INTEGER,
+    defect2_w        INTEGER,
+    defect2_h        INTEGER,
+    updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (job_id, sheet_id)
+);
+
+-- 叠裁单（凭单领纸）：出单时锁定共用裁位与入选纸；
+-- issued=待领（若上下文变化自动退回 returned），claimed=已凭单领走，
+-- returned=旧单退回（作业重建 / 尺寸 / 候选纸 / 标注变化）。
+CREATE TABLE IF NOT EXISTS cut_order (
+    id               INTEGER PRIMARY KEY,
+    job_id           INTEGER,
+    seq_no           INTEGER NOT NULL,
+    paper_w          INTEGER NOT NULL,
+    paper_h          INTEGER NOT NULL,
+    finish_w         INTEGER NOT NULL,
+    finish_h         INTEGER NOT NULL,
+    cut_x            INTEGER NOT NULL,
+    cut_y            INTEGER NOT NULL,
+    paper_nos        TEXT NOT NULL,
+    plan_json        TEXT NOT NULL,
+    fingerprint      TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'issued'
+        CHECK (status IN ('issued', 'claimed', 'returned')),
+    return_reason    TEXT,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    claimed_at       TEXT,
+    returned_at      TEXT
+);
 """
+
+
+def _migrate(conn):
+    """对旧版数据库补列（CREATE TABLE IF NOT EXISTS 不会改已存在的表）。
+
+    容器以 gunicorn 2 worker 启动时两个进程可能同时迁移，
+    重复 ADD COLUMN 报 "duplicate column name" 时按已迁移处理。
+    """
+    sheet_cols = {row[1] for row in conn.execute("PRAGMA table_info(sheet)")}
+    additions = [
+        (
+            "cut_status",
+            "ALTER TABLE sheet ADD COLUMN cut_status "
+            "TEXT NOT NULL DEFAULT 'available'",
+        ),
+        (
+            "cut_order_id",
+            "ALTER TABLE sheet ADD COLUMN cut_order_id INTEGER",
+        ),
+    ]
+    for col, ddl in additions:
+        if col in sheet_cols:
+            continue
+        try:
+            conn.execute(ddl)
+        except sqlite3.OperationalError as exc:  # 并发迁移：另一 worker 已加列
+            if "duplicate column name" not in str(exc).lower():
+                raise
 
 
 def init_db(path):
@@ -63,6 +152,7 @@ def init_db(path):
     conn = sqlite3.connect(path)
     try:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         conn.commit()
     finally:
         conn.close()

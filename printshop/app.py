@@ -12,6 +12,12 @@ from flask import (
 )
 
 from .db import get_db, init_app
+from .cut_routes import (
+    clear_annotations_for_job,
+    cut_bp,
+    return_issued_for_rebuild,
+)
+from . import cutting
 from .scheduler import (
     parse_seq,
     plan_batches,
@@ -34,6 +40,10 @@ def create_app(test_config=None):
     )
     if test_config:
         app.config.update(test_config)
+
+    # 0.1 毫米整数 → 页面毫米字符串（如 200 -> '20.0'）
+    app.jinja_env.filters["mm"] = cutting.format_mm
+    app.register_blueprint(cut_bp)
 
     try:
         os.makedirs(app.instance_path, exist_ok=True)
@@ -93,6 +103,10 @@ def create_app(test_config=None):
 
         # 单作业模型：新建即覆盖旧作业
         with db:
+            # 作业重建：旧叠裁单一律退回（保留记录）；先删标注以解除
+            # cut_annotation 对 sheet 的外键引用，再清旧作业数据。
+            return_issued_for_rebuild(db)
+            clear_annotations_for_job(db)
             db.execute("DELETE FROM batch")
             db.execute("DELETE FROM sheet")
             db.execute("DELETE FROM job")
@@ -302,6 +316,9 @@ def create_app(test_config=None):
         if job is None:
             abort(404)
         with db:
+            # 先退单、删标注（解除对 sheet/job 的外键引用），再清作业数据
+            return_issued_for_rebuild(db)
+            clear_annotations_for_job(db, job_id)
             db.execute("DELETE FROM batch WHERE job_id = ?", (job_id,))
             db.execute("DELETE FROM sheet WHERE job_id = ?", (job_id,))
             db.execute("DELETE FROM job WHERE id = ?", (job_id,))

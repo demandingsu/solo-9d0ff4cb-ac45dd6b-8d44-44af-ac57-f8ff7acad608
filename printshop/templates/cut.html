@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}叠裁页 · 版画坊续印台{% endblock %}
+{% block head_extra %}
+<style>
+  .cut-card { background:#fff; border:1px solid var(--line); border-radius:6px;
+              padding:14px 16px; margin:12px 0; }
+  .cut-card h3 { margin:0 0 10px; font-size:15px; color:var(--accent); }
+  .dim-form { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
+  .dim-form label { font-size:13px; color:var(--ink); display:flex; flex-direction:column;
+                    gap:4px; font-weight:600; }
+  .dim-form input { width:132px; }
+  .dim-form button { align-self:flex-end; }
+  fieldset { border:1px dashed var(--line); border-radius:6px; margin:8px 0;
+             padding:10px 12px 12px; }
+  legend { font-size:13px; color:var(--accent); padding:0 6px; font-weight:600; }
+  .rect-grid { display:grid; grid-template-columns:repeat(4, minmax(110px, 1fr)); gap:10px; }
+  .rect-grid label { font-size:12px; display:flex; flex-direction:column; gap:3px;
+                     color:#5c564b; }
+  .rect-grid input { width:100%; }
+  .sheet-ann.claimed { background:#f1ede3; }
+  .sheet-ann { scroll-margin-top:20px; }
+  .order-card { border:2px solid var(--accent); }
+  .order-card { scroll-margin-top:20px; }
+  .tag.available { background:#dce8f5; }
+  .tag.claimed, .tag.claimed_sheet { background:#dde8d4; }
+  .tag.issued { background:#f3e2c7; }
+  .tag.returned { background:#f6dcd6; }
+  .cut-pos { font-size:17px; color:var(--accent); font-weight:700; }
+  .cut-count { font-size:22px; color:var(--accent); font-weight:700; }
+  .rect-readonly { font-size:13px; line-height:1.8; }
+  tr.order-returned td { background:#fbf1ee; }
+  tr.order-claimed td { background:#f2f6ee; }
+  .legend-note { font-size:12px; color:#7a7468; margin:6px 0 0; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="inline" style="justify-content:space-between">
+  <h2 style="margin:0">叠裁台 ｜ 作业 #{{ job.id }}</h2>
+  <a class="btn secondary" href="{{ url_for('job_dashboard', job_id=job.id) }}">返回续印仪表盘</a>
+</div>
+<p class="muted">
+  师傅把印完的海报叠齐，按<b>同一个成品框</b>一次裁成同样大小。先填纸面与成品的宽高
+  （纸面宽、高各支持到 {{ max_paper_mm }} 毫米），再以<b>纸张左上角为原点</b>，给每张
+  已印完的纸标出须保留的矩形图文框和最多两处矩形瑕疵；所有尺寸、坐标都按
+  <b>0.1 毫米刻度</b>填写（毫米数最多一位小数，如 <code>20.0</code> 即 200 个刻度）。
+  系统在已标注、未领走的纸中找共用裁位，使同裁张数最多；成品框须在纸内、包住图文框，
+  与瑕疵只可贴边、不得有面积重叠。出单后师傅凭单领纸，整叠记为已领；此后若作业重建，
+  或尺寸、候选纸及其标注有变，旧单自动退回，纸张状态照旧。
+</p>
+
+<section class="cut-card">
+  <h3>① 纸面与成品尺寸（毫米，0.1 毫米刻度）</h3>
+  <form method="post" action="{{ url_for('cut.create_order') }}" class="dim-form">
+    <label>纸面宽
+      <input type="text" name="paper_w" inputmode="decimal" required maxlength="8"
+             value="{{ setting.paper_w | mm if setting else '' }}"
+             placeholder="如 1200.0">
+    </label>
+    <label>纸面高
+      <input type="text" name="paper_h" inputmode="decimal" required maxlength="8"
+             value="{{ setting.paper_h | mm if setting else '' }}"
+             placeholder="如 1000.0">
+    </label>
+    <label>成品宽
+      <input type="text" name="finish_w" inputmode="decimal" required maxlength="8"
+             value="{{ setting.finish_w | mm if setting else '' }}"
+             placeholder="如 200.0">
+    </label>
+    <label>成品高
+      <input type="text" name="finish_h" inputmode="decimal" required maxlength="8"
+             value="{{ setting.finish_h | mm if setting else '' }}"
+             placeholder="如 150.0">
+    </label>
+    <button type="submit">② 出单：计算共用裁位</button>
+  </form>
+  <p class="legend-note">成品宽高不得超过纸面；提交后保存尺寸、按当前标注求最优共用裁位并生成裁单。</p>
+</section>
+
+<section class="cut-card">
+  <h3>当前参数预览（按已保存尺寸与标注实时计算，尚未出单）</h3>
+  {% if preview_error %}
+    <div class="flash error">{{ preview_error }}</div>
+  {% elif preview is none %}
+    <p class="muted">填写上方尺寸并点「出单」保存后，这里显示最多可同裁张数与共用裁位。</p>
+  {% elif preview.none %}
+    <div class="flash error">
+      无纸可裁：
+      {% if preview.candidate_count == 0 %}
+        还没有「已印完、已标注图文框且未领走」的纸，请先在下方逐张标注图文框。
+      {% else %}
+        现有标注下找不到可行的共用裁位：可能是图文框比成品框大，或瑕疵把所有裁位
+        都挡住了（成品框与瑕疵不能有面积重叠）。请调整成品尺寸或修改标注后重新出单。
+      {% endif %}
+    </div>
+  {% else %}
+    <p>
+      最多可同时裁 <span class="cut-count">{{ preview.count }}</span> 张；
+      共用裁位（相对每张纸左上角）：
+      <code class="cut-pos">x = {{ preview.x_mm }} mm ｜ y = {{ preview.y_mm }} mm</code>
+      （整数刻度 x={{ preview.x }}，y={{ preview.y }}），
+      成品框 {{ setting.finish_w | mm }} × {{ setting.finish_h | mm }} mm。
+    </p>
+    <p>入选纸号：<b>{{ preview.papers | join('、') }}</b></p>
+    <p class="muted">预览不落单；确认无误后点上方「出单」生成裁单，再凭单领纸。</p>
+  {% endif %}
+</section>
+
+<h2>③ 纸张标注</h2>
+{% if not done_rows %}
+  <p class="muted">
+    本作业还没有「已印完」的纸。请先到
+    <a href="{{ url_for('job_dashboard', job_id=job.id) }}">续印仪表盘</a>
+    完成批次回报，把海报印完后再来标注。
+    {% if other_count %}当前另有 {{ other_count }} 张纸尚未印完或处于重印名单。{% endif %}
+  </p>
+{% endif %}
+
+{% for row in done_rows %}
+  {% set s = row.sheet %}
+  <div class="cut-card sheet-ann {{ 'claimed' if row.claimed else '' }}" id="sheet-{{ s.id }}">
+    <div class="inline" style="justify-content:space-between">
+      <strong>纸号 {{ s.paper_no }}
+        <span class="tag done">已印完</span>
+        {% if row.claimed %}<span class="tag claimed">已领（整叠）</span>
+        {% else %}<span class="tag available">未领走</span>{% endif %}
+      </strong>
+      <span class="muted">矩形格式：左上角 (x, y) ＋ 宽 w、高 h，单位 mm</span>
+    </div>
+
+    {% if row.claimed %}
+      <div class="rect-readonly">
+        <p>须保留图文框：
+          {% if row.art %}<code>x={{ row.art.x }} y={{ row.art.y }} w={{ row.art.w }} h={{ row.art.h }}</code> mm
+          {% else %}（无标注）{% endif %}
+        </p>
+        <p>瑕疵一：{% if row.d1 %}<code>x={{ row.d1.x }} y={{ row.d1.y }} w={{ row.d1.w }} h={{ row.d1.h }}</code> mm{% else %}—{% endif %}
+          ｜ 瑕疵二：{% if row.d2 %}<code>x={{ row.d2.x }} y={{ row.d2.y }} w={{ row.d2.w }} h={{ row.d2.h }}</code> mm{% else %}—{% endif %}
+        </p>
+        <p class="muted">该纸已随裁单领走，标注锁定，不再参与后续出单。</p>
+      </div>
+    {% else %}
+    <form method="post" action="{{ url_for('cut.save_annotation') }}">
+      <input type="hidden" name="sheet_id" value="{{ s.id }}">
+      <fieldset>
+        <legend>须保留的矩形图文框（必填）</legend>
+        <div class="rect-grid">
+          <label>x（左）<input type="text" name="art_x" inputmode="decimal" required value="{{ row.art.x if row.art else '' }}" placeholder="如 50.0"></label>
+          <label>y（上）<input type="text" name="art_y" inputmode="decimal" required value="{{ row.art.y if row.art else '' }}" placeholder="如 40.0"></label>
+          <label>w（宽）<input type="text" name="art_w" inputmode="decimal" required value="{{ row.art.w if row.art else '' }}" placeholder="如 100.0"></label>
+          <label>h（高）<input type="text" name="art_h" inputmode="decimal" required value="{{ row.art.h if row.art else '' }}" placeholder="如 80.0"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>矩形瑕疵一（没有就四项全空；可与成品框贴边）</legend>
+        <div class="rect-grid">
+          <label>x<input type="text" name="d1_x" inputmode="decimal" value="{{ row.d1.x if row.d1 else '' }}" placeholder="0.0"></label>
+          <label>y<input type="text" name="d1_y" inputmode="decimal" value="{{ row.d1.y if row.d1 else '' }}" placeholder="0.0"></label>
+          <label>w<input type="text" name="d1_w" inputmode="decimal" value="{{ row.d1.w if row.d1 else '' }}" placeholder="如 20.0"></label>
+          <label>h<input type="text" name="d1_h" inputmode="decimal" value="{{ row.d1.h if row.d1 else '' }}" placeholder="如 50.0"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>矩形瑕疵二（最多两处）</legend>
+        <div class="rect-grid">
+          <label>x<input type="text" name="d2_x" inputmode="decimal" value="{{ row.d2.x if row.d2 else '' }}" placeholder="可留空"></label>
+          <label>y<input type="text" name="d2_y" inputmode="decimal" value="{{ row.d2.y if row.d2 else '' }}" placeholder="可留空"></label>
+          <label>w<input type="text" name="d2_w" inputmode="decimal" value="{{ row.d2.w if row.d2 else '' }}" placeholder="可留空"></label>
+          <label>h<input type="text" name="d2_h" inputmode="decimal" value="{{ row.d2.h if row.d2 else '' }}" placeholder="可留空"></label>
+        </div>
+      </fieldset>
+      <div class="inline">
+        <button type="submit" name="action" value="save">保存标注</button>
+        <button type="submit" class="secondary" name="action" value="clear"
+                onclick="return confirm('清除纸号 {{ s.paper_no }} 的全部裁切标注？若已有待领裁单，旧单将退回。');">
+          清除标注
+        </button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+{% endfor %}
+{% if other_count %}
+  <p class="muted">另有 {{ other_count }} 张纸尚未印完或在重印名单中，印完后才会出现在标注列表。</p>
+{% endif %}
+
+<h2>④ 裁单与凭单领纸</h2>
+{% if active_order %}
+  <div class="cut-card order-card" id="order-{{ active_order.id }}">
+    <div class="inline" style="justify-content:space-between">
+      <strong>裁单 #{{ active_order.seq_no }} ｜ 作业 #{{ active_order.job_id }}
+        <span class="tag issued">待领</span></strong>
+      <span class="muted">出单时间 {{ active_order.created_at }}</span>
+    </div>
+    <p style="margin:10px 0 4px">
+      纸面 {{ active_order.paper_w | mm }} × {{ active_order.paper_h | mm }} mm →
+      成品 {{ active_order.finish_w | mm }} × {{ active_order.finish_h | mm }} mm；
+      <br>共用裁位：<code class="cut-pos">x = {{ active_order.cut_x | mm }} mm ｜
+      y = {{ active_order.cut_y | mm }} mm</code>
+      （整叠按此同一裁位下刀）。
+    </p>
+    <table>
+      <thead><tr><th>纸号</th><th>须保留图文框 (mm, x/y/w/h)</th><th>瑕疵 (mm)</th></tr></thead>
+      <tbody>
+      {% for p in active_order.paper_list %}
+        {% set item = active_order.per_sheet_map.get(p) %}
+        <tr>
+          <td><strong>{{ p }}</strong></td>
+          <td>
+            {% if item and item.art %}
+              <code>{{ item.art[0] | mm }}, {{ item.art[1] | mm }},
+                     {{ item.art[2] | mm }}, {{ item.art[3] | mm }}</code>
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if item and item.defects %}
+              {% for d in item.defects %}
+                <code>{{ d[0] | mm }}, {{ d[1] | mm }}, {{ d[2] | mm }}, {{ d[3] | mm }}</code>{% if not loop.last %}；{% endif %}
+              {% endfor %}
+            {% else %}无{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="{{ url_for('cut.claim_order', order_id=active_order.id) }}"
+          onsubmit="return confirm('凭裁单 #{{ active_order.seq_no }} 领走整叠 {{ active_order.paper_list | length }} 张纸（{{ active_order.paper_list | join('、') }}）？领纸成功后整叠记为已领。');">
+      <button type="submit">凭单领纸：整叠 {{ active_order.paper_list | length }} 张记为已领</button>
+    </form>
+    <p class="legend-note">
+      下刀前请逐张核对裁位与标注。领纸后这些纸不再参与后续出单；若出单后作业重建，
+      或尺寸、候选纸、标注再变，本单（若仍待领）会被自动退回，纸张状态照旧。
+    </p>
+  </div>
+{% else %}
+  <p class="muted">当前没有待领裁单：填好尺寸、保存各纸标注后点「出单」，最优共用裁位与纸号会列在这里。</p>
+{% endif %}
+
+<h3>裁单记录（最近 12 单）</h3>
+<table>
+  <thead>
+    <tr>
+      <th>单号</th><th>作业</th><th>纸面 → 成品 (mm)</th><th>共用裁位 (mm)</th>
+      <th>纸号</th><th>状态</th><th>退回原因 / 时间</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for o in history %}
+    <tr class="order-{{ o.status }}">
+      <td>#{{ o.seq_no }}</td>
+      <td>#{{ o.job_id or '—' }}</td>
+      <td>{{ o.paper_w | mm }}×{{ o.paper_h | mm }}
+          → {{ o.finish_w | mm }}×{{ o.finish_h | mm }}</td>
+      <td>{{ o.cut_x | mm }}, {{ o.cut_y | mm }}</td>
+      <td>{{ o.paper_list | join('、') }}</td>
+      <td><span class="tag {{ o.status }}">{{ o.status_cn }}</span></td>
+      <td style="font-size:13px">
+        {% if o.status == 'returned' %}
+          {{ o.return_reason or '旧单退回' }}<br>
+          <span class="muted">退回于 {{ o.returned_at }}</span>
+        {% elif o.status == 'claimed' %}
+          领纸于 {{ o.claimed_at }}
+        {% else %}
+          出单于 {{ o.created_at }}
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">还没有裁单。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
