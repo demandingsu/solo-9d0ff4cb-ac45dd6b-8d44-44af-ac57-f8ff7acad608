@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}建档 · 版画坊续印台{% endblock %}
+{% block content %}
+<h2>新建续印作业</h2>
+<p class="muted">
+  色版用逗号分隔，例如 <code>青,品,黄,黑</code>；每张纸最多 {{ max_steps }} 道，最多 {{ max_sheets }} 张纸。
+  留空的行会忽略。已印版序对不上应印版序开头的纸，建档后自动列入重印名单，不参与续印排程。
+</p>
+<form method="post" action="{{ url_for('create_job') }}">
+  <label>印台当前色版（可留空）：
+    <input type="text" name="current_plate" placeholder="例如 青" style="max-width:240px">
+  </label>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:90px">纸号</th>
+        <th>应印版序</th>
+        <th>已印版序</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for i in range(1, max_sheets + 1) %}
+      <tr>
+        <td><input type="text" name="paper_{{ i }}" value="p{{ i }}"></td>
+        <td><input type="text" name="should_{{ i }}" placeholder="青,品,黄"></td>
+        <td><input type="text" name="printed_{{ i }}" placeholder="青"></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <button type="submit">建档并排续印单</button>
+</form>
+{% endblock %}

@@ -1,0 +1,16 @@
+services:
+  printshop:
+    build: .
+    image: printshop:latest
+    container_name: printshop
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE: /data/printshop.db
+      SECRET_KEY: change-me-in-production
+    volumes:
+      - printshop-data:/data
+    restart: unless-stopped
+
+volumes:
+  printshop-data:

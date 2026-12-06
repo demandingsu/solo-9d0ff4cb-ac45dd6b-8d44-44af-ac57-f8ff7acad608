@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}版画坊续印台{% endblock %}</title>
+  <style>
+    :root { --ink:#2b2b2b; --line:#c9c2b6; --paper:#f7f3ea; --accent:#8a4b2f; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;
+           color:var(--ink); background:var(--paper); }
+    header { background:var(--ink); color:var(--paper); padding:14px 24px; }
+    header h1 { margin:0; font-size:20px; letter-spacing:2px; }
+    main { max-width:1040px; margin:24px auto; padding:0 16px; }
+    h2 { border-left:5px solid var(--accent); padding-left:10px; font-size:17px; margin-top:32px; }
+    table { border-collapse:collapse; width:100%; background:#fff; margin:8px 0 16px; }
+    th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; font-size:14px; }
+    th { background:#efe8db; }
+    input[type=text] { padding:6px 8px; border:1px solid var(--line); border-radius:4px; width:100%; }
+    button, .btn { padding:8px 18px; background:var(--accent); color:#fff; border:none;
+            border-radius:4px; cursor:pointer; font-size:14px; text-decoration:none; display:inline-block; }
+    button.secondary { background:#6d6a63; }
+    .flash { padding:10px 14px; border-radius:4px; margin:10px 0; font-size:14px; }
+    .flash.error { background:#f6dcd6; border:1px solid #d98a7b; }
+    .flash.ok { background:#dde8d4; border:1px solid #8fae78; }
+    .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; }
+    .tag.active { background:#dce8f5; }
+    .tag.done { background:#dde8d4; }
+    .tag.reprint { background:#f6dcd6; }
+    .tag.reprint_done { background:#efe0c7; }
+    .tag.pending { background:#e6e0d4; }
+    .tag.reported { background:#d9d4c8; }
+    .muted { color:#7a7468; font-size:13px; }
+    .batch-card { background:#fff; border:1px solid var(--line); border-radius:6px;
+                  padding:14px 16px; margin:12px 0; }
+    .batch-card.head { border:2px solid var(--accent); }
+    .inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    code { background:#efe8db; padding:1px 5px; border-radius:3px; }
+  </style>
+</head>
+<body>
+<header><h1>版画坊 · 续印台</h1></header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

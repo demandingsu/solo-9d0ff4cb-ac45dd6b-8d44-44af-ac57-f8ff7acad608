@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}作业 #{{ job.id }} · 版画坊续印台{% endblock %}
+{% block content %}
+<div class="inline" style="justify-content:space-between">
+  <h2 style="margin:0">作业 #{{ job.id }} ｜ 印台当前色版：
+    <code>{{ job.current_plate or "（空）" }}</code></h2>
+  <form method="post" action="{{ url_for('reset_job', job_id=job.id) }}"
+        onsubmit="return confirm('确定清空当前作业并重新建档？');">
+    <button class="secondary" type="submit">清空重建</button>
+  </form>
+</div>
+
+<h2>纸张进度</h2>
+<table>
+  <thead>
+    <tr>
+      <th>纸号</th><th>应印版序</th><th>已印版序</th><th>状态</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in sheets %}
+    <tr>
+      <td>{{ s.paper_no }}</td>
+      <td>{{ s.should_seq }}</td>
+      <td>{{ s.printed_seq or "—" }}</td>
+      <td><span class="tag {{ s.status }}">
+        {% if s.status == 'active' %}续印中
+        {% elif s.status == 'done' %}已印完
+        {% elif s.status == 'reprint' %}重印（错版）
+        {% else %}重印已处理{% endif %}
+      </span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% set reprints = sheets | selectattr('status', 'equalto', 'reprint') | list %}
+{% if reprints %}
+<h2>重印名单（{{ reprints | length }} 张，单列，不进续印单）</h2>
+<table>
+  <thead><tr><th>纸号</th><th>应印版序</th><th>已印版序（与应印开头不符）</th></tr></thead>
+  <tbody>
+    {% for s in reprints %}
+    <tr>
+      <td>{{ s.paper_no }}</td>
+      <td>{{ s.should_seq }}</td>
+      <td>{{ s.printed_seq or "—" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>续印批次
+  <span class="muted">（余下待回报批次换版次数：{{ pending_changes }}）</span>
+</h2>
+{% if not batches %}
+<p class="muted">暂无批次，所有纸均已印完或转入重印名单。</p>
+{% endif %}
+
+{% for b in batches %}
+<div class="batch-card {{ 'head' if b.id == head_pending_id else '' }}">
+  <div class="inline" style="justify-content:space-between">
+    <strong>第 {{ b.seq_no }} 批 ｜ 色版 <code>{{ b.plate }}</code></strong>
+    <span class="tag {{ b.status }}">
+      {% if b.status == 'pending' %}待回报{% else %}已回报{% endif %}</span>
+  </div>
+  <p class="muted" style="margin:8px 0">计划本批印纸号：
+    {{ b.papers_list | join('、') }}</p>
+
+  {% if b.status == 'reported' %}
+    <p class="muted" style="margin:4px 0">
+      实装色版：<code>{{ b.actual_plate }}</code> ｜
+      实际登记纸号：{{ b.reported_list | join('、') if b.reported_list else '（无勾选）' }} ｜
+      回报时间：{{ b.reported_at }}
+    </p>
+  {% elif b.id == head_pending_id %}
+    <form method="post"
+          action="{{ url_for('report_batch', job_id=job.id, batch_id=b.id) }}">
+      <div class="inline">
+        <label>实装色版：
+          <input type="text" name="actual_plate" value="{{ b.plate }}"
+                 style="width:140px" required>
+        </label>
+        <span class="muted">勾选本批实际印过的纸（只登记勾中的纸）：</span>
+        {% for p in b.papers_list %}
+        <label><input type="checkbox" name="printed_paper" value="{{ p }}" checked> {{ p }}</label>
+        {% endfor %}
+      </div>
+      <p style="margin:10px 0 0">
+        <button type="submit">提交本批回报</button>
+      </p>
+    </form>
+  {% else %}
+    <p class="muted" style="margin:4px 0">前序批次回报后才轮到本批。</p>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}
